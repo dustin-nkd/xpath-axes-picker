@@ -1,0 +1,83 @@
+:root {
+  --bg: #14151C;
+  --surface: #1B1D27;
+  --line: #2E3140;
+  --text: #E6E8F2;
+  --muted: #8B90A8;
+  --dim: #5F657E;
+  --attr: #5EE6A8;
+  --txt: #6FB4FF;
+  --axes: #C08BFF;
+  --pos: #FFB454;
+  --bad: #FF7A88;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  width: 292px;
+  margin: 0;
+  padding: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+}
+
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--axes); box-shadow: 0 0 0 3px rgba(192,139,255,.16);
+}
+h1 {
+  margin: 0; font-size: 12px; font-weight: 650;
+  letter-spacing: .06em; text-transform: uppercase;
+}
+
+.primary {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--axes); border-radius: 7px;
+  background: var(--axes); color: #14151C;
+  font: 600 13px inherit; cursor: pointer;
+}
+.primary:hover { filter: brightness(1.08); }
+.primary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.err {
+  margin: 10px 0 0; padding: 8px 10px;
+  border-radius: 6px; background: rgba(255,122,136,.1);
+  color: #FFA3AC; font-size: 11.5px; line-height: 1.5;
+}
+
+.legend { margin-top: 16px; }
+h2 {
+  margin: 0 0 8px; font-size: 10px; font-weight: 600;
+  letter-spacing: .09em; text-transform: uppercase; color: var(--dim);
+}
+ul { margin: 0; padding: 0; list-style: none; }
+li {
+  display: flex; align-items: baseline; gap: 7px;
+  padding: 5px 0; font-size: 11.5px; color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+li b { color: var(--text); font-weight: 600; }
+.sw {
+  flex: none; width: 7px; height: 7px; border-radius: 2px;
+  position: relative; top: -1px;
+}
+.sw.attr { background: var(--attr); }
+.sw.text { background: var(--txt); }
+.sw.axes { background: var(--axes); }
+.sw.pos  { background: var(--pos); }
+
+footer {
+  margin-top: 14px; padding-top: 11px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px; color: var(--dim); line-height: 2;
+}
+kbd {
+  font: 10px ui-monospace, Menlo, monospace;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 4px; padding: 2px 4px; color: var(--muted);
+  margin-right: 2px;
+}

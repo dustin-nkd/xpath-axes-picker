@@ -1,0 +1,7 @@
+{
+  "name": "xpath-axes-picker-tests",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": { "test": "node run-tests.js" },
+  "devDependencies": { "jsdom": "^24.0.0" }
+}

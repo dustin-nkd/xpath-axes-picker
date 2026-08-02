@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="dot"></span>
+    <h1>XPath Axes Picker</h1>
+  </header>
+
+  <button id="start" class="primary">Bắt đầu chọn phần tử</button>
+  <p id="err" class="err" hidden></p>
+
+  <section class="legend">
+    <h2>Bốn tầng chiến lược</h2>
+    <ul>
+      <li><i class="sw attr"></i><b>Attribute</b> — id, data-testid, name. Ổn định nhất.</li>
+      <li><i class="sw text"></i><b>Text</b> — khớp nội dung hiển thị.</li>
+      <li><i class="sw axes"></i><b>Axes</b> — neo vào phần tử gần đó rồi đi theo trục.</li>
+      <li><i class="sw pos"></i><b>Position</b> — index. Chỉ khi hết cách.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <kbd>Alt</kbd><kbd>Shift</kbd><kbd>X</kbd> bật/tắt panel · <kbd>Esc</kbd> huỷ chọn
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>
