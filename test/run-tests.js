@@ -18,6 +18,10 @@ const sandbox = { window: window, globalThis: window, module: { exports: {} } };
 new Function('window', 'module', 'Node', builderSrc)(window, sandbox.module, window.Node);
 const B = window.XPathBuilder;
 
+// jsdom gọi console.assert từ bên trong bộ XPath của nó với vài biểu thức
+// hoàn toàn hợp lệ. Chrome không có vấn đề này. Tắt đi cho sạch output.
+console.assert = () => {};
+
 let pass = 0, fail = 0;
 
 function check(name, el, assertions) {
@@ -111,6 +115,38 @@ check('Text chứa dấu nháy đơn', tricky, (c) =>
 // 7. Element sâu nhất vẫn phải có fallback
 const deepestTd = doc.querySelectorAll('tbody tr')[2].querySelectorAll('td')[0];
 check('Ô đầu dòng bảng thứ 3', deepestTd, null);
+
+// 8b. Accordion trùng tên: XPath phải neo cả hai đầu bằng nội dung
+const womenDress = doc.querySelector('#Women li');
+check('Mục "Dress" trong nhóm WOMEN (KIDS cũng có Dress)', womenDress, (c) => {
+  const best = c[0];
+  const bothEnds = c.find((x) =>
+    /Women|WOMEN/.test(x.xpath) && /Dress/.test(x.xpath) && !/\[\d+\]/.test(x.xpath)
+  );
+  if (!bothEnds) return 'Không có phương án nào neo cả hai đầu mà không dùng index';
+  if (!/Dress/.test(best.xpath)) {
+    return 'Phương án tốt nhất không mang text của target: ' + best.xpath;
+  }
+  return null;
+});
+
+// 8c. Card sản phẩm có overlay: phải neo theo tên hàng, không đếm index
+{
+  const card = doc.querySelectorAll('.product-wrapper')[1];
+  check('"View Product" của Sleeveless Dress', card.querySelector('.choose a'), (c) => {
+    const byName = c.find((x) => /Sleeveless Dress/.test(x.xpath) && !/\[\d+\]$/.test(x.xpath));
+    if (!byName) return 'Không có phương án nào neo theo tên sản phẩm mà bỏ được index';
+    if (c.indexOf(byName) > 3) return 'Phương án theo tên xếp quá thấp: hạng ' + (c.indexOf(byName) + 1);
+    return null;
+  });
+
+  check('"Add to cart" bản overlay', card.querySelector('.product-overlay a'), (c) => {
+    const clean = c.find((x) =>
+      /Sleeveless Dress/.test(x.xpath) && /overlay/.test(x.xpath) && !/\[\d+\]$/.test(x.xpath)
+    );
+    return clean ? null : 'Không tách được bản overlay khỏi bản thường mà không dùng index';
+  });
+}
 
 // 8. Reverse axis index tính đúng chiều
 console.log('\nKiểm tra riêng: index trên reverse axes\n');

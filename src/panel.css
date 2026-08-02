@@ -72,7 +72,12 @@
 
 .pick {
   flex: 1;
-  padding: 7px 12px;
+  height: 34px;
+  padding: 0 12px;
+  /* Nhãn đổi khi bật chọn — khoá chiều cao để nút không nhảy kích thước */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--raised);
@@ -87,7 +92,8 @@
 .pick:focus-visible { outline: 2px solid var(--axes); outline-offset: 2px; }
 
 .fmt {
-  padding: 7px 8px;
+  height: 34px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
@@ -181,7 +187,8 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 7px 8px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: normal;
   user-select: all;
 }
 .x-str   { color: var(--attr); }
@@ -257,3 +264,21 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- trạng thái mới: DOM đã đổi / extension đã reload ---------- */
+.strip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; font-size: 11.5px;
+  background: rgba(255,180,84,.1); color: #FFCE8A;
+  border-bottom: 1px solid var(--line);
+}
+.strip.err { background: rgba(255,122,136,.12); color: #FFA3AC; }
+
+/* Rule [hidden] của trình duyệt có specificity thấp hơn .strip nên bị ghi đè.
+   Không có dòng này thì hai dải cảnh báo luôn hiện. */
+[hidden] { display: none !important; }
+.strip .mini { flex: none; }
+
+.cand.dead { opacity: .45; border-color: var(--bad); }
+.cand.dead .xp { text-decoration: line-through; text-decoration-color: var(--bad); }
+.livecount { font: 10px ui-monospace, Menlo, monospace; color: var(--bad); }

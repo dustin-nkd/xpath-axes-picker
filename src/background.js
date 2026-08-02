@@ -12,9 +12,22 @@ function sendToAllFrames(tabId, message) {
   return chrome.tabs.sendMessage(tabId, message).catch(() => {});
 }
 
+let cssCache = null;
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const tabId = sender.tab && sender.tab.id;
   if (!msg || !msg.type) return;
+
+  // Đường dự phòng khi trang có CSP chặn content script fetch chrome-extension://.
+  // Service worker không chịu ràng buộc CSP của trang.
+  if (msg.type === 'XAP_GET_CSS') {
+    if (cssCache) { sendResponse({ css: cssCache }); return; }
+    fetch(chrome.runtime.getURL('src/panel.css'))
+      .then((r) => r.text())
+      .then((css) => { cssCache = css; sendResponse({ css: css }); })
+      .catch(() => sendResponse({ css: null }));
+    return true;
+  }
 
   // Frame con bắt được element → đẩy kết quả lên frame top để hiển thị
   if (msg.type === 'XAP_RESULT_FROM_FRAME' && tabId != null) {

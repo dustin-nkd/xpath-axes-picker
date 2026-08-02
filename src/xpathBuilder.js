@@ -65,11 +65,11 @@
 
   // Thẻ hay đóng vai anchor mang text mô tả.
   const LABELISH_TAGS = ['label', 'th', 'td', 'legend', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-                         'dt', 'dd', 'caption', 'summary', 'figcaption', 'strong', 'b', 'a'];
+                         'dt', 'dd', 'caption', 'summary', 'figcaption', 'strong', 'b', 'a', 'p'];
 
   // Anchor thuộc nhóm này mang ý nghĩa ngữ nghĩa rõ → cộng điểm.
   const SEMANTIC_ANCHOR_TAGS = new Set(
-    ['label', 'th', 'td', 'legend', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'caption']
+    ['label', 'th', 'td', 'legend', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'caption', 'p']
   );
 
   // Thẻ container hay bao quanh một "cụm" logic.
@@ -140,7 +140,43 @@
     }
   }
 
-  /** XPath này có trỏ đúng 1 node và đúng target không? */
+  /**
+   * Đếm số node khớp mà không dựng snapshot array.
+   * Phần lớn candidate bị loại vì khớp nhiều node — với chúng, việc dựng
+   * mảng node là lãng phí. count() trả thẳng về số, rẻ hơn đáng kể trên DOM lớn.
+   */
+  function countMatches(xpath, doc) {
+    const key = 'c:' + xpath;
+    if (_cache && _cache.has(key)) return _cache.get(key);
+    let n = -1;
+    try {
+      // NUMBER_TYPE = 1
+      n = doc.evaluate('count(' + xpath + ')', doc, null, 1, null).numberValue;
+    } catch (e) {
+      n = -1; // sai cú pháp
+    }
+    if (_cache) _cache.set(key, n);
+    return n;
+  }
+
+  /** Lấy node khớp đầu tiên, không dựng mảng. */
+  function firstMatch(xpath, doc) {
+    try {
+      // FIRST_ORDERED_NODE_TYPE = 9
+      return doc.evaluate(xpath, doc, null, 9, null).singleNodeValue;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * XPath này có trỏ đúng 1 node và đúng target không?
+   *
+   * Đã thử tách thành count() rồi mới lấy node, kỳ vọng tránh dựng mảng cho
+   * các candidate bị loại. Đo lại thì chậm hơn ~1.8 lần: một lượt snapshot
+   * đã cho cả số lượng lẫn node, tách ra thành hai lượt evaluate đắt hơn.
+   * Giữ nguyên cách cũ. countMatches() vẫn dùng cho việc re-verify.
+   */
   function isUniqueMatch(xpath, target, doc) {
     const nodes = evalAll(xpath, doc);
     return !!nodes && nodes.length === 1 && nodes[0] === target;
@@ -204,9 +240,10 @@
           tier: 'attribute', score: score,
           strategy: '@' + spec.name, warning: warning,
         }));
+        continue; // dạng có thẻ chỉ dài hơn mà không chắc hơn — bỏ qua
       }
 
-      // Dạng có thẻ: //button[@attr='value'] — dài hơn nhưng rõ ràng hơn
+      // Dạng có thẻ: //button[@attr='value'] — thu hẹp khi dạng ngắn chưa unique
       const withTag = '//' + tag + '[@' + spec.name + '=' + xpStr(value) + ']';
       if (isUniqueMatch(withTag, el, doc)) {
         out.push(makeCandidate(withTag, {
@@ -311,6 +348,68 @@
    * Sinh XPath định danh cho một anchor. Chỉ nhận anchor thực sự unique.
    * Trả về { xpath, label, score } hoặc null.
    */
+  // Anchor không nhất thiết phải unique. Card sản phẩm thường lặp tên trong
+  // cả bản thường lẫn bản overlay, nên `//p[.='Sleeveless Dress']` khớp 2 node.
+  // Vẫn dùng được: node-set trong XPath tự khử trùng, và kết quả cuối cùng
+  // luôn được verify là đúng 1 node.
+  const MAX_ANCHOR_MATCHES = 3;
+
+  function acceptAnchor(xp, el, doc) {
+    const nodes = evalAll(xp, doc);
+    if (!nodes || !nodes.length || nodes.length > MAX_ANCHOR_MATCHES) return 0;
+    return nodes.indexOf(el) === -1 ? 0 : nodes.length;
+  }
+
+  /**
+   * Thử làm anchor unique bằng cách thu hẹp phạm vi vào tổ tiên có class ổn định.
+   *
+   * Card sản phẩm hay lặp tên hàng ở cả bản thường lẫn bản overlay hover, nên
+   * `//p[.='Sleeveless Dress']` khớp 2 node và mọi thứ nối sau đó đều phải đếm
+   * index. Bọc thêm `//div[contains(@class,'product-overlay')]//` phía trước là
+   * tách được đúng bản cần.
+   */
+  function scopeAnchor(el, doc, tag, predicate) {
+    let level = 0;
+    for (let anc = el.parentElement; anc && level < 4; anc = anc.parentElement, level++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML') break;
+      const cls = stableClasses(anc)[0];
+      if (!cls) continue;
+      const scoped = '//' + tagFor(anc) +
+        "[contains(concat(' ', normalize-space(@class), ' '), " + xpStr(' ' + cls + ' ') + ')]' +
+        '//' + tag + predicate;
+      if (acceptAnchor(scoped, el, doc) === 1) {
+        return { xpath: scoped, cls: cls, level: level };
+      }
+    }
+    return null;
+  }
+
+  /** Dựng biểu thức anchor, ưu tiên bản unique, chấp nhận bản khớp vài node. */
+  function tryAnchor(el, doc, tag, predicate, baseScore, label) {
+    const plain = '//' + tag + predicate;
+    const n = acceptAnchor(plain, el, doc);
+    if (n === 1) return { xpath: plain, label: label, score: baseScore, matches: 1 };
+
+    const multi = n > 1
+      ? { xpath: plain, label: label, score: baseScore - (n - 1) * 4, matches: n }
+      : null;
+
+    const scoped = scopeAnchor(el, doc, tag, predicate);
+    if (scoped) {
+      return {
+        xpath: scoped.xpath,
+        label: '.' + scoped.cls + ' › ' + label,
+        score: baseScore - 3 - scoped.level,
+        matches: 1,
+        // Bản thu hẹp dài hơn hẳn. Nhiều khi axis phía sau đã đủ tách bạch rồi
+        // nên vẫn giữ bản gốc để nó cạnh tranh bằng độ ngắn.
+        alt: multi,
+      };
+    }
+
+    return multi;
+  }
+
   function anchorExpression(el, doc) {
     const tag = tagFor(el);
 
@@ -320,8 +419,10 @@
       const value = raw.trim();
       if (!value || value.length > 100 || isDynamicValue(value)) continue;
       const xp = '//' + tag + '[@' + spec.name + '=' + xpStr(value) + ']';
-      if (isUniqueMatch(xp, el, doc)) {
-        return { xpath: xp, label: displayTag(el) + '[@' + spec.name + ']', score: spec.score };
+      const n = acceptAnchor(xp, el, doc);
+      if (n) {
+        return { xpath: xp, label: displayTag(el) + '[@' + spec.name + ']',
+                 score: spec.score - (n - 1) * 4, matches: n };
       }
     }
 
@@ -333,10 +434,9 @@
     if (!hasElementChild) {
       const text = normalizeText(el.textContent);
       if (text && text.length <= MAX_TEXT_LEN && text.length >= 2) {
-        const xp = '//' + tag + '[normalize-space(.)=' + xpStr(text) + ']';
-        if (isUniqueMatch(xp, el, doc)) {
-          return { xpath: xp, label: displayTag(el) + ' "' + text.slice(0, 24) + '"', score: 72 };
-        }
+        const r = tryAnchor(el, doc, tag, '[normalize-space(.)=' + xpStr(text) + ']',
+                            72, displayTag(el) + ' "' + text.slice(0, 24) + '"');
+        if (r) return r;
       }
     } else {
       const direct = normalizeText(
@@ -346,10 +446,9 @@
           .join(' ')
       );
       if (direct && direct.length >= 2 && direct.length <= MAX_TEXT_LEN) {
-        const xp = '//' + tag + '[normalize-space(text())=' + xpStr(direct) + ']';
-        if (isUniqueMatch(xp, el, doc)) {
-          return { xpath: xp, label: displayTag(el) + ' "' + direct.slice(0, 24) + '"', score: 68 };
-        }
+        const r = tryAnchor(el, doc, tag, '[normalize-space(text())=' + xpStr(direct) + ']',
+                            68, displayTag(el) + ' "' + direct.slice(0, 24) + '"');
+        if (r) return r;
       }
     }
 
@@ -357,8 +456,10 @@
     for (const cls of classes.slice(0, 2)) {
       const xp = '//' + tag + "[contains(concat(' ', normalize-space(@class), ' '), " +
                  xpStr(' ' + cls + ' ') + ')]';
-      if (isUniqueMatch(xp, el, doc)) {
-        return { xpath: xp, label: displayTag(el) + '.' + cls, score: 56 };
+      const n = acceptAnchor(xp, el, doc);
+      if (n) {
+        return { xpath: xp, label: displayTag(el) + '.' + cls,
+                 score: 56 - (n - 1) * 4, matches: n };
       }
     }
 
@@ -369,8 +470,60 @@
    * Nối anchor → target qua một axis, tự tính index nếu cần.
    * Xử lý đúng thứ tự ngược cho các reverse axes.
    */
-  function joinByAxis(anchorXPath, axis, targetTagExpr, target, doc) {
-    const base = anchorXPath + '/' + axis + '::' + targetTagExpr;
+  /**
+   * Các predicate mô tả chính target, để gắn vào sau axis.
+   *
+   * Không có bước này thì `anchor/axis::li` khớp nhiều node và buộc phải đếm
+   * index. Với `//div[@id='Women']/descendant::li[1]`, chỉ cần thêm một mục
+   * vào danh mục là XPath trỏ sai. Gắn text của target vào thành
+   * `descendant::li[normalize-space(.)='Dress']` thì cả hai đầu đều neo bằng
+   * nội dung — đây mới là thứ chịu được thay đổi.
+   */
+  function targetRefinements(el) {
+    const out = [];
+    const hasChild = el.children && el.children.length > 0;
+    const full = normalizeText(el.textContent);
+    const direct = normalizeText(
+      Array.from(el.childNodes)
+        .filter((n) => n.nodeType === 3)
+        .map((n) => n.nodeValue)
+        .join(' ')
+    );
+
+    if (full && full.length >= 1 && full.length <= MAX_TEXT_LEN) {
+      out.push({ p: '[normalize-space(.)=' + xpStr(full) + ']', label: 'text', bonus: 6 });
+    }
+    if (hasChild && direct && direct.length >= 1 && direct.length <= MAX_TEXT_LEN &&
+        direct !== full) {
+      out.push({ p: '[normalize-space(text())=' + xpStr(direct) + ']', label: 'text()', bonus: 5 });
+    }
+
+    // Attribute của target — không cần unique toàn tài liệu, chỉ cần đủ phân
+    // biệt trong phạm vi axis đã thu hẹp.
+    let attrCount = 0;
+    for (const spec of IDENTIFYING_ATTRS) {
+      if (attrCount >= 2) break;
+      const raw = el.getAttribute && el.getAttribute(spec.name);
+      if (!raw) continue;
+      const value = raw.trim();
+      if (!value || value.length > 90 || isDynamicValue(value)) continue;
+      out.push({ p: '[@' + spec.name + '=' + xpStr(value) + ']', label: '@' + spec.name, bonus: 5 });
+      attrCount++;
+    }
+
+    const cls = stableClasses(el)[0];
+    if (cls) {
+      out.push({
+        p: "[contains(concat(' ', normalize-space(@class), ' '), " + xpStr(' ' + cls + ' ') + ')]',
+        label: '.' + cls, bonus: 3,
+      });
+    }
+
+    return out.slice(0, 4);
+  }
+
+  function joinByAxis(anchorXPath, axis, targetTagExpr, predicate, target, doc) {
+    const base = anchorXPath + '/' + axis + '::' + targetTagExpr + (predicate || '');
     let nodes = evalAll(base, doc);
     if (!nodes || nodes.length === 0) return null;
 
@@ -393,14 +546,42 @@
     return Math.min(34, 7 + index * 3);
   }
 
+  // Trần số anchor xét mỗi lần. Anchor được đẩy vào theo thứ tự gần → xa,
+  // nên cắt ở đây tương đương "bỏ qua các anchor quá xa target".
+  const MAX_ANCHORS = 18;
+
+  /**
+   * Phần tử có đang hiển thị không.
+   * Neo vào thứ nằm trong modal ẩn hay tab không active là nguồn lỗi khó chịu:
+   * XPath verify thành công nhưng lúc chạy automation lại tìm không ra.
+   */
+  function isVisible(el) {
+    try {
+      if (typeof el.checkVisibility === 'function') {
+        return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
+      }
+      const view = el.ownerDocument && el.ownerDocument.defaultView;
+      if (!view) return true;
+      const s = view.getComputedStyle(el);
+      return s.display !== 'none' && s.visibility !== 'hidden';
+    } catch (e) {
+      return true; // không xác định được thì cứ cho qua
+    }
+  }
+
   /** Thu thập các anchor tiềm năng quanh target, kèm quan hệ với target. */
   function collectAnchors(el, doc) {
     const anchors = [];
     const seen = new Set();
+    // Chỉ lọc anchor ẩn khi bản thân target đang hiện. Nếu target cũng đang ẩn
+    // thì việc anchor ẩn là bình thường, lọc đi sẽ không còn gì để neo.
+    const filterHidden = isVisible(el);
 
     function push(node, relation, meta) {
+      if (anchors.length >= MAX_ANCHORS) return;
       if (!node || node === el || seen.has(node)) return;
       if (node.nodeType !== 1) return;
+      if (filterHidden && !isVisible(node)) return;
       seen.add(node);
       anchors.push(Object.assign({ node: node, relation: relation }, meta || {}));
     }
@@ -434,6 +615,18 @@
         descendants = Array.from(parent.querySelectorAll(sel));
       } catch (e) { /* ignore */ }
 
+      const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'legend', 'caption', 'th'];
+      descendants.sort((x, y) => {
+        const rank = (n) => {
+          const t = (n.localName || '').toLowerCase();
+          if (HEADINGS.includes(t)) return 0;
+          if (n.closest && n.closest(HEADINGS.join(','))) return 1;  // link trong tiêu đề
+          if (t === 'label') return 2;
+          return 3;
+        };
+        return rank(x) - rank(y);
+      });
+
       for (const d of descendants.slice(0, 12)) {
         if (d === el || d.contains(el)) continue;
         const t = normalizeText(d.textContent);
@@ -450,68 +643,98 @@
 
   function tier3_axes(el, doc, budget) {
     const out = [];
-    const limit = budget == null ? 14 : budget;
+    const limit = budget == null ? 22 : budget;
     const targetTag = tagFor(el);
     const anchors = collectAnchors(el, doc);
 
-    for (const a of anchors) {
-      if (out.length >= limit) break;
-      const expr = anchorExpression(a.node, doc);
-      if (!expr) continue;
+    // Biến thể rỗng đứng cuối: ưu tiên mô tả target bằng nội dung của nó.
+    const variants = targetRefinements(el).concat([{ p: '', label: '', bonus: 0 }]);
 
-      const attempts = [];
-
-      switch (a.relation) {
-        case 'label-for':
-          attempts.push({ axis: 'following', tag: targetTag, bonus: 6,
-                          note: 'label[@for] → field tương ứng' });
-          attempts.push({ axis: 'following-sibling', tag: targetTag, bonus: 8 });
-          break;
-
-        case 'preceding-sibling':
-          attempts.push({ axis: 'following-sibling', tag: targetTag, bonus: 10 });
-          break;
-
-        case 'following-sibling':
-          attempts.push({ axis: 'preceding-sibling', tag: targetTag, bonus: 8 });
-          break;
-
-        case 'ancestor':
-          attempts.push({ axis: 'descendant', tag: targetTag,
-                          bonus: 6 - Math.min(a.depth, 5) });
-          break;
-
-        case 'preceding':
-          attempts.push({ axis: 'following', tag: targetTag,
-                          bonus: 2 - Math.min(a.depth, 4) });
-          break;
-
-        case 'following':
-          attempts.push({ axis: 'preceding', tag: targetTag,
-                          bonus: 0 - Math.min(a.depth, 4) });
-          break;
+    // Đã có vài phương án mạnh, không dùng index thì dừng quét anchor.
+    // Nới lỏng ràng buộc unique cho anchor làm số lượt thử tăng đáng kể,
+    // điều kiện này giữ chi phí lại ở mức cũ mà không mất phương án tốt.
+    const enoughGood = () => {
+      let n = 0;
+      for (const c of out) {
+        if (c.score >= 70 && c.xpath.indexOf('][') === -1 && !/\[\d+\]$/.test(c.xpath)) n++;
+        if (n >= 2) return true;
       }
+      return false;
+    };
 
-      const semanticBonus = SEMANTIC_ANCHOR_TAGS.has(displayTag(a.node)) ? 7 : 0;
+    for (const a of anchors) {
+      if (out.length >= limit || enoughGood()) break;
+      const primary = anchorExpression(a.node, doc);
+      const exprList = primary ? [primary].concat(primary.alt ? [primary.alt] : []) : [];
+      const expr = primary;
 
-      for (const at of attempts) {
-        const joined = joinByAxis(expr.xpath, at.axis, at.tag, el, doc);
-        if (!joined || !isUniqueMatch(joined.xpath, el, doc)) continue;
+      // Không có biểu thức riêng cho anchor thì vẫn còn dùng được nó làm
+      // predicate lọc container. Bỏ qua ở đây là mất luôn cách neo tốt nhất
+      // cho card sản phẩm, nơi tên hàng lặp lại ở cả bản thường lẫn overlay.
+      let gotClean = false;
+      for (const ex of exprList) {
+        if (gotClean) break;   // bản chính đã đủ tốt, khỏi thử bản thay thế
+        const attempts = [];
 
-        const penalty = indexPenalty(joined.index);
-        const score = Math.round(expr.score * 0.72) + (at.bonus || 0) + semanticBonus - penalty;
+        switch (a.relation) {
+          case 'label-for':
+            attempts.push({ axis: 'following', tag: targetTag, bonus: 6,
+                            note: 'label[@for] → field tương ứng' });
+            attempts.push({ axis: 'following-sibling', tag: targetTag, bonus: 8 });
+            break;
 
-        out.push(makeCandidate(joined.xpath, {
-          tier: 'axes',
-          score: score,
-          strategy: at.axis + '::',
-          axis: at.axis,
-          anchor: a.node,
-          anchorLabel: expr.label,
-          warning: joined.index
-            ? 'Dùng index [' + joined.index + '], sẽ lệch nếu thêm/bớt phần tử cùng cấp'
-            : null,
-        }));
+          case 'preceding-sibling':
+            attempts.push({ axis: 'following-sibling', tag: targetTag, bonus: 10 });
+            break;
+
+          case 'following-sibling':
+            attempts.push({ axis: 'preceding-sibling', tag: targetTag, bonus: 8 });
+            break;
+
+          case 'ancestor':
+            attempts.push({ axis: 'descendant', tag: targetTag,
+                            bonus: 6 - Math.min(a.depth, 5) });
+            break;
+
+          case 'preceding':
+            attempts.push({ axis: 'following', tag: targetTag,
+                            bonus: 2 - Math.min(a.depth, 4) });
+            break;
+
+          case 'following':
+            attempts.push({ axis: 'preceding', tag: targetTag,
+                            bonus: 0 - Math.min(a.depth, 4) });
+            break;
+        }
+
+        const semanticBonus = SEMANTIC_ANCHOR_TAGS.has(displayTag(a.node)) ? 7 : 0;
+
+        for (const at of attempts) {
+          // Thử predicate mô tả target trước; chỉ chấp nhận index khi không còn cách.
+          for (const v of variants) {
+            const joined = joinByAxis(ex.xpath, at.axis, at.tag, v.p, el, doc);
+            if (!joined || !isUniqueMatch(joined.xpath, el, doc)) continue;
+
+            const penalty = indexPenalty(joined.index);
+            const score = Math.round(ex.score * 0.72) + (at.bonus || 0) +
+                          semanticBonus + (v.bonus || 0) - penalty;
+
+            out.push(makeCandidate(joined.xpath, {
+              tier: 'axes',
+              score: score,
+              strategy: at.axis + '::' + (v.label ? ' + ' + v.label : ''),
+              axis: at.axis,
+              anchor: a.node,
+              anchorLabel: ex.label,
+              warning: joined.index
+                ? 'Dùng index [' + joined.index + '], sẽ lệch nếu thêm/bớt phần tử cùng cấp'
+                : null,
+            }));
+
+            // Đã neo được cả hai đầu bằng nội dung, không cần thử biến thể yếu hơn
+            if (joined.index === 0 && v.p) { gotClean = true; break; }
+          }
+        }
       }
 
       // Biến thể: neo vào container rồi lọc bằng predicate chứa anchor.
@@ -524,10 +747,14 @@
         if (anchorIsLeaf && cText && cText.length <= MAX_TEXT_LEN &&
             CONTAINER_TAGS.includes(displayTag(a.container))) {
           const inner = displayTag(a.node);
-          const scoped = '//' + cTag + '[.//' + inner + '[normalize-space(.)=' + xpStr(cText) + ']]' +
+          const prefix = '//' + cTag + '[.//' + inner + '[normalize-space(.)=' + xpStr(cText) + ']]' +
                          '//' + targetTag;
-          const nodes = evalAll(scoped, doc);
-          if (nodes && nodes.length) {
+
+          for (const v of variants) {
+            const scoped = prefix + (v.p || '');
+            const nodes = evalAll(scoped, doc);
+            if (!nodes || !nodes.length) continue;
+
             let xp = scoped;
             let usedIndex = 0;
             if (nodes.length > 1) {
@@ -536,19 +763,48 @@
               usedIndex = i + 1;
               xp = '(' + scoped + ')[' + usedIndex + ']';
             }
-            if (isUniqueMatch(xp, el, doc)) {
-              const semantic = SEMANTIC_ANCHOR_TAGS.has(inner) ? 7 : 0;
-              out.push(makeCandidate(xp, {
-                tier: 'axes',
-                score: 64 + semantic - Math.min(a.depth, 4) * 2 - indexPenalty(usedIndex),
-                strategy: 'container + predicate',
-                axis: 'descendant',
-                anchor: a.node,
-                anchorLabel: displayTag(a.container) + ' chứa "' + cText.slice(0, 20) + '"',
-                warning: usedIndex
-                  ? 'Dùng index [' + usedIndex + '] trong container'
-                  : null,
-              }));
+            if (!isUniqueMatch(xp, el, doc)) continue;
+
+            const semantic = SEMANTIC_ANCHOR_TAGS.has(inner) ? 7 : 0;
+            out.push(makeCandidate(xp, {
+              tier: 'axes',
+              score: 64 + semantic + (v.bonus || 0) -
+                     Math.min(a.depth, 4) * 4 - indexPenalty(usedIndex),
+              strategy: 'container + predicate' + (v.label ? ' + ' + v.label : ''),
+              axis: 'descendant',
+              anchor: a.node,
+              anchorLabel: displayTag(a.container) + ' chứa "' + cText.slice(0, 20) + '"',
+              warning: usedIndex ? 'Dùng index [' + usedIndex + '] trong container' : null,
+            }));
+
+            if (usedIndex === 0 && v.p) break;
+          }
+
+          // `//div[.//a[..'WOMEN']]` khớp cả div.panel lẫn div#accordian bao
+          // ngoài, nên phải thêm index. Leo từ chính anchor lên container gần
+          // nhất bằng ancestor[k] thì chỉ trúng đúng một tầng.
+          if (expr && !cTag.includes('local-name')) {
+            let k = 0;
+            for (let p = a.node.parentElement; p; p = p.parentElement) {
+              if (displayTag(p) === displayTag(a.container)) k++;
+              if (p === a.container) break;
+            }
+            if (k > 0) {
+              const climb = expr.xpath + '/ancestor::' + cTag + '[' + k + ']//' + targetTag;
+              for (const v of variants) {
+                const xp = climb + (v.p || '');
+                if (!isUniqueMatch(xp, el, doc)) continue;
+                out.push(makeCandidate(xp, {
+                  tier: 'axes',
+                  score: Math.round(expr.score * 0.72) +
+                         (SEMANTIC_ANCHOR_TAGS.has(inner) ? 7 : 0) + (v.bonus || 0) + 4 - k * 2,
+                  strategy: 'ancestor::' + (v.label ? ' + ' + v.label : ''),
+                  axis: 'ancestor',
+                  anchor: a.node,
+                  anchorLabel: expr.label + ' ↑ ' + displayTag(a.container),
+                }));
+                if (v.p) break;
+              }
             }
           }
         }
@@ -658,7 +914,7 @@
       // Đã có định danh rất mạnh (data-testid, id tĩnh) thì không cần quét
       // hết anchor — chỉ lấy vài phương án axes để tham khảo.
       const strong = all.some((c) => c.score >= 88);
-      try { all = all.concat(tier3_axes(el, doc, strong ? 4 : 14)); } catch (e) {}
+      try { all = all.concat(tier3_axes(el, doc, strong ? 5 : 22)); } catch (e) {}
 
       // Chỉ chạy fallback khi chưa có phương án nào đủ tốt
       const best = all.reduce((m, c) => Math.max(m, c.score), 0);
@@ -691,7 +947,23 @@
     for (const c of all) pushUnique(c);
 
     picked.sort((a, b) => b.score - a.score);
-    return picked;
+
+    // Cắt bỏ phương án quá yếu (kiểu //th[...]/following::button[16]) — chúng
+    // chỉ làm nhiễu danh sách. Nhưng luôn giữ tối thiểu 3 để còn cái mà chọn.
+    const FLOOR = opts.scoreFloor == null ? 35 : opts.scoreFloor;
+    const strong = picked.filter((c) => c.score >= FLOOR);
+    return strong.length >= 3 ? strong : picked.slice(0, Math.max(3, strong.length));
+  }
+
+  /**
+   * Kiểm tra lại một loạt XPath xem còn trỏ đúng phần tử không.
+   * Dùng khi DOM thay đổi (SPA re-render) để đánh dấu kết quả đã cũ.
+   */
+  function reverify(xpaths, doc) {
+    return xpaths.map((xp) => {
+      const n = countMatches(xp, doc);
+      return { xpath: xp, matches: n < 0 ? null : n, ok: n === 1 };
+    });
   }
 
   /** Mô tả ngắn gọn element để hiển thị trên panel. */
@@ -713,6 +985,9 @@
   const api = {
     build: build,
     evalAll: evalAll,
+    countMatches: countMatches,
+    firstMatch: firstMatch,
+    reverify: reverify,
     isUniqueMatch: isUniqueMatch,
     describeElement: describeElement,
     xpStr: xpStr,

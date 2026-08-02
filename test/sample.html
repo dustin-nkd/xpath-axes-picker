@@ -139,6 +139,82 @@
   <p class="hint">Kỳ vọng: <code>//li[starts-with(., 'Quận 7')]/button</code> hoặc neo text + axis.</p>
 </section>
 
+<!-- 7. Accordion: mục trùng tên ở nhiều nhóm, buộc phải neo cả hai đầu -->
+<section>
+  <h2>Accordion có mục trùng tên</h2>
+  <div id="accordian">
+    <div class="panel">
+      <h4><a href="#Women">WOMEN</a></h4>
+      <div id="Women" class="collapse">
+        <ul>
+          <li><a href="/category/1">Dress</a></li>
+          <li><a href="/category/2">Tops</a></li>
+          <li><a href="/category/3">Saree</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="panel">
+      <h4><a href="#Kids">KIDS</a></h4>
+      <div id="Kids" class="collapse">
+        <ul>
+          <li><a href="/category/7">Dress</a></li>
+          <li><a href="/category/8">Tops</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <p class="hint">Kỳ vọng: XPath phải chứa <b>cả</b> "Women" và "Dress".
+  Chỉ một trong hai là không đủ vì KIDS cũng có mục Dress.</p>
+</section>
+
+<!-- 8. Card sản phẩm: tên hàng lặp ở cả bản thường lẫn overlay hover -->
+<section>
+  <h2>Card sản phẩm có overlay</h2>
+  <div class="products">
+    <div class="product-wrapper">
+      <div class="productinfo">
+        <h2>Rs. 500</h2>
+        <p>Blue Top</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="product-overlay" style="display:none">
+        <h2>Rs. 500</h2>
+        <p>Blue Top</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="choose"><ul><li><a href="/product/1">View Product</a></li></ul></div>
+    </div>
+    <div class="product-wrapper">
+      <div class="productinfo">
+        <h2>Rs. 1000</h2>
+        <p>Sleeveless Dress</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="product-overlay" style="display:none">
+        <h2>Rs. 1000</h2>
+        <p>Sleeveless Dress</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="choose"><ul><li><a href="/product/3">View Product</a></li></ul></div>
+    </div>
+    <div class="product-wrapper">
+      <div class="productinfo">
+        <h2>Rs. 400</h2>
+        <p>Winter Top</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="product-overlay" style="display:none">
+        <h2>Rs. 400</h2>
+        <p>Winter Top</p>
+        <a href="#" class="add-to-cart">Add to cart</a>
+      </div>
+      <div class="choose"><ul><li><a href="/product/6">View Product</a></li></ul></div>
+    </div>
+  </div>
+  <p class="hint">Kỳ vọng: XPath cho "View Product" phải neo theo tên sản phẩm,
+  không phải index trong danh sách.</p>
+</section>
+
 <!-- 6. iframe: kiểm tra cảnh báo -->
 <section>
   <h2>Nội dung trong iframe</h2>
